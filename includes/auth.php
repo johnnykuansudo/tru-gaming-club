@@ -40,10 +40,21 @@ function current_user(): ?array
 // Send visitors who aren't logged in to the login page.
 function require_login(): array
 {
+    $user = refresh_current_user();
+    if ($user === null) {
+        header('Location: login.php');
+        exit;
+    }
+    return $user;
+}
+
+// The logged-in user, re-read from the database, or null if nobody is logged in.
+// Re-reading on every request means a deleted account or a changed role takes
+// effect right away instead of at the next login.
+function refresh_current_user(): ?array
+{
     $user = current_user();
 
-    // Re-read the account on every request, so a deleted account or a
-    // changed role takes effect right away instead of at the next login.
     if ($user !== null) {
         $stmt = db()->prepare('SELECT user_id, username, role FROM users WHERE user_id = ?');
         $stmt->execute([$user['user_id']]);
@@ -62,10 +73,6 @@ function require_login(): array
         }
     }
 
-    if ($user === null) {
-        header('Location: login.php');
-        exit;
-    }
     return $user;
 }
 

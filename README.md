@@ -6,7 +6,8 @@ COMP 3540 final project. Built with plain PHP (PDO), MySQL, Bootstrap 5, HTML, a
 **Week 2:** Admin-only Member CRUD.
 **Event CRUD:** everyone logged in can browse events; only Admins can add, edit, or delete them.
 **Week 3:** Admins and Members can register themselves for upcoming events.
-AJAX search and dashboard polish come next.
+**AJAX search:** live event search by name or game title on the Events page.
+Dashboard polish comes next.
 
 ## Project layout
 
@@ -28,6 +29,8 @@ public/           Web root: the only folder the browser can reach
   event_edit.php      Admin: edit an event
   event_delete.php    Admin: confirm and delete an event
   event_register.php  Any logged-in user: register yourself for an event (POST only)
+  event_search.php    Any logged-in user: JSON search results for the live search
+  js/event-search.js  Live search on events.php (vanilla JavaScript + fetch())
 includes/         Shared PHP code, not reachable from the browser
   db.php          PDO connection (reads settings from .env), duplicate-key check
   auth.php        Sessions, require_login(), require_role(), CSRF, flash-message, and form-error helpers
@@ -144,10 +147,29 @@ Alias /tru-gaming-club "/Users/Shared/tru-gaming-club/public"
 The app connects to whatever `.env` points to. For now that is **Homebrew MySQL** on
 `127.0.0.1:3306`, database `tru_gaming_club_dev`.
 
-XAMPP's **phpMyAdmin** (<http://localhost/phpmyadmin/>) does **not** connect to this server.
-It uses XAMPP's own MySQL socket (`/Applications/XAMPP/xamppfiles/var/mysql/mysql.sock`). While
-XAMPP's MySQL is stopped, phpMyAdmin shows `mysqli::real_connect(): (HY000/2002): No such file or directory`.
-To look at the app's data, use the Homebrew client:
+You can inspect it with XAMPP's **phpMyAdmin** at <http://localhost/phpmyadmin/>
+(only from this computer: `Require local` in `httpd-xampp.conf`). Log in with username **`root`**
+and leave the password blank, which is the same MySQL account `.env` uses. Then open `tru_gaming_club_dev`.
+Be careful in phpMyAdmin: it edits the live app data.
+
+phpMyAdmin's first (and only) server entry in `/Applications/XAMPP/xamppfiles/phpmyadmin/config.inc.php`
+was changed from XAMPP's default to:
+
+| Setting | Value |
+|---------|-------|
+| `host` / `port` / `connect_type` | `127.0.0.1` / `3306` / `tcp` (no socket, so it never looks for XAMPP's `mysql.sock`) |
+| `auth_type` | `cookie`: phpMyAdmin asks for the username and password; none are stored in the file |
+| `AllowNoPassword` | `true`, because the local `root` account has no password |
+| `controluser`, `pmadb` | empty: the optional phpMyAdmin configuration storage was set up for XAMPP's MySQL, so it is off |
+| `blowfish_secret` | a random 32-character secret (needed for cookie login) |
+
+XAMPP's original file is saved at `/Applications/XAMPP/xamppfiles/etc/phpmyadmin-config.inc.php.before-tru-gaming-club`
+(outside any web folder). The file is owned by `daemon`, so changing it needs `sudo`, e.g.
+`sudo install -o daemon -g daemon -m 664 <new file> /Applications/XAMPP/xamppfiles/phpmyadmin/config.inc.php`.
+Before this change, phpMyAdmin showed `mysqli::real_connect(): (HY000/2002): No such file or directory`,
+because XAMPP's MySQL (and its socket) isn't running.
+
+You can also use the Homebrew command-line client:
 
 ```bash
 mysql -h 127.0.0.1 -P 3306 -u root -p tru_gaming_club_dev
@@ -367,6 +389,34 @@ How it works (`includes/registrations.php`, `public/event_register.php`):
 
 There is no "unregister" button yet.
 
+## Live event search (AJAX)
+
+The **Events** page has a search box. Type part of an event name or game title and the table updates
+as you type, without reloading the page. Admins and Members can both use it.
+
+How it works:
+
+1. `public/js/event-search.js` listens to the search box. When typing pauses for 250 ms it calls
+   `fetch('event_search.php?q=...')`.
+2. `public/event_search.php` checks the login (`refresh_current_user()`), then calls `search_events()` in
+   `includes/events.php`. That runs `... WHERE event_name LIKE ? OR game_title LIKE ?` as a **PDO prepared statement**.
+   `%`, `_` and `!` typed by the user are escaped, so they match literally instead of acting as wildcards.
+   Matching ignores case and accents (`cafe` finds `Café`). Results are sorted by date.
+3. The endpoint answers with JSON: the events, a status message, and `can_manage` (true for Admins).
+   The script redraws the table with `textContent`, so event names are shown as text, never as HTML.
+
+| Situation | What you see |
+|-----------|--------------|
+| Search box cleared | All events again |
+| No matches | `No events match "…".` and the table is hidden |
+| Server or network error | A red message and the table is hidden (no out-of-date rows) |
+| Logged out in another tab | A red "Your session has ended" message with a **Log in** link (the endpoint returns JSON 401, not a redirect) |
+| Typing fast | Only the latest search is shown: each new search cancels the previous request (`AbortController`), and any older response that still arrives is ignored |
+
+The search text is kept in the address bar (`events.php?q=rocket`), so reloading keeps the search.
+Without JavaScript the same box still works as a normal form that reloads the page with `?q=`.
+Edit/Delete buttons in the results are only shown to Admins; the edit and delete pages still check the role themselves.
+
 ## Manual browser tests
 
 Start with the server running and the demo accounts seeded.
@@ -458,3 +508,14 @@ Use <http://localhost/tru-gaming-club/>. As `admin`, first add an event with a f
 6. As `member`, reload the event. **Expected:** **Full** badge, no names of other members.
 7. As `admin`, click **Edit** and set **Max players** to `1`. **Expected:** "2 members are already registered, so max players can't be lower than that."
 8. Clean up: **Delete** the test event. The confirmation page says its 2 registrations will be removed.
+
+### Test 9: Live event search
+
+Use <http://localhost/tru-gaming-club/> with at least two events, e.g. one for Rocket League and one for Valorant.
+
+1. Log in as `member`, open **Events**, and type `rock` in the search box. **Expected:** the table shrinks to matching events while you type, the page doesn't reload, and the address bar shows `?q=rock`. Only **View** buttons.
+2. Type something that matches nothing, e.g. `zzzz`. **Expected:** `No events match "zzzz".` and no table.
+3. Clear the box (the ✕ or Backspace). **Expected:** all events come back.
+4. Search for a game title, reload the page (F5). **Expected:** the same search and results are still there.
+5. Log in as `admin` and repeat step 1. **Expected:** the results also have **Edit** and **Delete** buttons.
+6. With the Events page open, log out in a second tab, then type in the first tab. **Expected:** a red "Your session has ended" message with a **Log in** link.

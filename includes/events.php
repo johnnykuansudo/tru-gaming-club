@@ -10,6 +10,56 @@ const EVENT_FIELDS = ['event_name', 'game_title', 'event_date', 'location', 'max
 // Upper limit for max_players, to catch typos like 10000.
 const EVENT_MAX_PLAYERS_LIMIT = 1000;
 
+// Longest search text accepted by events.php and event_search.php.
+const EVENT_SEARCH_MAX_LENGTH = 100;
+
+// Events whose name or game title contains $query, with registration counts, ordered by date.
+// An empty $query returns every event. The search text is a prepared-statement parameter,
+// and %, _ and ! inside it are escaped so they match literally instead of acting as wildcards.
+function search_events(string $query): array
+{
+    $sql = 'SELECT e.event_id, e.event_name, e.game_title, e.event_date, e.location, e.max_players,
+                   COUNT(r.registration_id) AS registered
+            FROM events e
+            LEFT JOIN registrations r ON r.event_id = e.event_id';
+    $params = [];
+
+    if ($query !== '') {
+        $pattern = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $query) . '%';
+        $sql .= " WHERE e.event_name LIKE ? ESCAPE '!' OR e.game_title LIKE ? ESCAPE '!'";
+        $params = [$pattern, $pattern];
+    }
+
+    $sql .= ' GROUP BY e.event_id ORDER BY e.event_date';
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->fetchAll();
+}
+
+// The line shown above the results, e.g. '2 event(s) match "rocket".'
+function event_search_message(string $query, int $count): string
+{
+    if ($query === '') {
+        return $count === 0 ? 'No events yet.' : "Showing all $count event(s).";
+    }
+    return $count === 0 ? "No events match \"$query\"." : "$count event(s) match \"$query\".";
+}
+
+// What the events list shows for one event. Used for the page and the JSON search results.
+function event_summary(array $event): array
+{
+    return [
+        'event_id'    => (int) $event['event_id'],
+        'event_name'  => $event['event_name'],
+        'game_title'  => $event['game_title'],
+        'date'        => format_event_date($event['event_date']),
+        'location'    => $event['location'],
+        'registered'  => (int) $event['registered'],
+        'max_players' => (int) $event['max_players'],
+        'is_past'     => is_past_event($event),
+    ];
+}
+
 // One event plus how many members are registered for it, or null if the ID doesn't exist.
 function find_event(int $eventId): ?array
 {
