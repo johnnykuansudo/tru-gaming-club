@@ -85,17 +85,18 @@ function require_role(string $role): array
     return $user;
 }
 
-// A one-time success message shown at the top of the next page (see header.php).
-function flash(string $message): void
+// A one-time message shown at the top of the next page (see header.php).
+// $type is a Bootstrap alert colour: 'success', 'warning', or 'danger'.
+function flash(string $message, string $type = 'success'): void
 {
-    $_SESSION['flash'] = $message;
+    $_SESSION['flash'] = ['message' => $message, 'type' => $type];
 }
 
-function take_flash(): ?string
+function take_flash(): ?array
 {
-    $message = $_SESSION['flash'] ?? null;
+    $flash = $_SESSION['flash'] ?? null;
     unset($_SESSION['flash']);
-    return $message;
+    return $flash;
 }
 
 // A random token stored in the session and placed in every form,

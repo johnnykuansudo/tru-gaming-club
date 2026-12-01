@@ -39,5 +39,5 @@ $flash = take_flash();
 </nav>
 <main class="container">
 <?php if ($flash !== null): ?>
-    <div class="alert alert-success"><?= e($flash) ?></div>
+    <div class="alert alert-<?= e($flash['type']) ?>"><?= e($flash['message']) ?></div>
 <?php endif; ?>

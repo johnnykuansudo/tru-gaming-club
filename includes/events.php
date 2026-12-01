@@ -150,7 +150,8 @@ function validate_event(array $data, ?array $event): array
     } elseif ((int) $data['max_players'] > $limit) {
         $errors['max_players'] = "Max players must be $limit or fewer.";
     } elseif ($event !== null && (int) $data['max_players'] < $event['registered']) {
-        $errors['max_players'] = "{$event['registered']} members are already registered, so max players can't be lower than that.";
+        // Quick check for the form. update_event() checks again while holding the lock.
+        $errors['max_players'] = too_many_registered_message($event['registered']);
     }
 
     return $errors;
@@ -178,14 +179,60 @@ function create_event(array $data): int
     return (int) db()->lastInsertId();
 }
 
-function update_event(array $event, array $data): void
+function too_many_registered_message(int $registered): string
 {
-    $stmt = db()->prepare(
-        'UPDATE events
-         SET event_name = ?, game_title = ?, event_date = ?, location = ?, max_players = ?
-         WHERE event_id = ?'
-    );
-    $stmt->execute([...event_params($data), $event['event_id']]);
+    return "$registered members are already registered, so max players can't be lower than that.";
+}
+
+// Locks the event's row until the transaction ends. register_for_event() and
+// update_event() both take this lock first, so they run one at a time per event.
+// Returns false if the event no longer exists.
+function lock_event(int $eventId): array|false
+{
+    $stmt = db()->prepare('SELECT event_id, event_date, max_players FROM events WHERE event_id = ? FOR UPDATE');
+    $stmt->execute([$eventId]);
+    return $stmt->fetch();
+}
+
+function count_event_registrations(int $eventId): int
+{
+    $stmt = db()->prepare('SELECT COUNT(*) FROM registrations WHERE event_id = ?');
+    $stmt->execute([$eventId]);
+    return (int) $stmt->fetchColumn();
+}
+
+// Saves the changes. Returns validation errors (empty array = saved).
+// The registration count is re-checked while holding the event lock, so a
+// registration can't sneak in between the check and the update.
+function update_event(array $event, array $data): array
+{
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        if (!lock_event($event['event_id'])) {
+            $pdo->rollBack();
+            return ['event_name' => 'This event was deleted by someone else.'];
+        }
+
+        $registered = count_event_registrations($event['event_id']);
+        if ((int) $data['max_players'] < $registered) {
+            $pdo->rollBack();
+            return ['max_players' => too_many_registered_message($registered)];
+        }
+
+        $stmt = $pdo->prepare(
+            'UPDATE events
+             SET event_name = ?, game_title = ?, event_date = ?, location = ?, max_players = ?
+             WHERE event_id = ?'
+        );
+        $stmt->execute([...event_params($data), $event['event_id']]);
+
+        $pdo->commit();
+        return [];
+    } catch (PDOException $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
 }
 
 // Deletes the event. The foreign key registrations.event_id (ON DELETE CASCADE)

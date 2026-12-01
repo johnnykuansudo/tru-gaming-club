@@ -38,3 +38,9 @@ function db(): PDO
 
     return $pdo;
 }
+
+// True if a database error is a duplicate value in a UNIQUE column (MySQL error 1062).
+function is_duplicate_key(PDOException $e): bool
+{
+    return ($e->errorInfo[1] ?? null) === 1062;
+}

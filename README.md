@@ -5,7 +5,8 @@ COMP 3540 final project. Built with plain PHP (PDO), MySQL, Bootstrap 5, HTML, a
 **Week 1:** database schema, demo accounts, login/logout, and server-side role checks.
 **Week 2:** Admin-only Member CRUD.
 **Event CRUD:** everyone logged in can browse events; only Admins can add, edit, or delete them.
-Event registration and AJAX search come next.
+**Week 3:** Admins and Members can register themselves for upcoming events.
+AJAX search and dashboard polish come next.
 
 ## Project layout
 
@@ -26,8 +27,9 @@ public/           Web root: the only folder the browser can reach
   event_create.php    Admin: add an event
   event_edit.php      Admin: edit an event
   event_delete.php    Admin: confirm and delete an event
+  event_register.php  Any logged-in user: register yourself for an event (POST only)
 includes/         Shared PHP code, not reachable from the browser
-  db.php          PDO connection, reads settings from .env
+  db.php          PDO connection (reads settings from .env), duplicate-key check
   auth.php        Sessions, require_login(), require_role(), CSRF, flash-message, and form-error helpers
   header.php      Shared page header and navbar
   footer.php      Shared page footer
@@ -35,6 +37,7 @@ includes/         Shared PHP code, not reachable from the browser
   member_form.php Shared form for adding and editing members
   events.php      Event queries, validation, create/update/delete
   event_form.php  Shared form for adding and editing events
+  registrations.php  Registration logic: find the user's member_id, lock the event, check, insert
 database/
   schema.sql      Creates the users, members, events, and registrations tables
   seed.php        Creates the demo Admin and Member accounts
@@ -314,7 +317,7 @@ Everyone who is logged in sees **Events** in the navbar (and **Browse events** o
 | Page | Who | What it does |
 |------|-----|--------------|
 | `events.php` | Admin, Member | Lists events by date with players registered / max. Past events get a "Past" badge |
-| `event_view.php?id=N` | Admin, Member | Shows one event. Admins also see who is registered |
+| `event_view.php?id=N` | Admin, Member | Shows one event, spots left, and your registration status. Admins also see who is registered |
 | `event_create.php` | Admin | Adds an event |
 | `event_edit.php?id=N` | Admin | Edits an event |
 | `event_delete.php?id=N` | Admin | Shows a confirmation page (GET), deletes on the button press (POST with CSRF token) |
@@ -341,6 +344,28 @@ events ──(registrations.event_id, ON DELETE CASCADE)──▶ registrations
 Deleting an event deletes its registrations too, so no registration is left pointing at a missing event.
 Nothing else references `events`, so **members and their login accounts are not affected**.
 The confirmation page lists how many registrations will be removed and which members are signed up.
+
+## Event registration (Week 3)
+
+Admins and Members can register **themselves** for an upcoming event from its page (`event_view.php?id=N`).
+The page shows how many spots are left and the current user's status: **Registered**, **Register** button,
+"registration is closed" (past event), "This event is full", or a notice that the account has no member profile.
+Only Admins see the names of registered members.
+
+How it works (`includes/registrations.php`, `public/event_register.php`):
+
+- **Who:** the `member_id` is looked up on the server from the logged-in account (`member_id_for_user()`).
+  Nothing in the form says who is registering. An account with no linked member profile gets a clear message instead.
+- **How:** the **Register** button sends a POST with a CSRF token. Opening `event_register.php` with GET does nothing.
+- **Rules checked on the server:** the event must exist, must not have started, must not be full,
+  and you must not already be registered. `UNIQUE(member_id, event_id)` is the database backstop against duplicates.
+- **No overbooking:** `register_for_event()` runs in a transaction that first locks the event row
+  (`SELECT … FROM events WHERE event_id = ? FOR UPDATE`), then counts registrations and inserts.
+  Editing an event (`update_event()`) takes the **same lock** before re-counting registrations and saving `max_players`.
+  So for any one event, registrations and capacity changes happen one at a time, and two people can't both
+  get the last seat, and an Admin can't lower max players below the number registered at the same moment.
+
+There is no "unregister" button yet.
 
 ## Manual browser tests
 
@@ -419,3 +444,17 @@ Use <http://localhost/tru-gaming-club/>.
    using the event's number from the address bar. **Expected:** "You do not have permission to view this page." (403) each time.
 7. Log back in as `admin`, open the event, and click **Delete**. **Expected:** the page says no registrations will be removed and members are not deleted.
    Click **Cancel**: the event is still there. Click **Delete** → **Delete event**. **Expected:** back on the list with "Deleted event …".
+
+### Test 8: Event registration
+
+Use <http://localhost/tru-gaming-club/>. As `admin`, first add an event with a future date and **Max players** `2`.
+(The app won't let you create a past event, so the "registration is closed" case can't be set up in the browser.)
+
+1. Log in as `member`, open the future event. **Expected:** "0 registered of 2 spots (2 left)", "You are not registered yet.", and a **Register** button.
+2. Click **Register**. **Expected:** green "You are registered for …", the status changes to **Registered**, "(1 left)", and the button is gone.
+3. Reload the page (F5), then log out and back in. **Expected:** still **Registered**, and the green message doesn't come back.
+4. Press the browser **Back** button to the page with the Register button and click it again. **Expected:** "You are already registered for this event." and still "(1 left)".
+5. Log in as `admin`, open the same event, and click **Register**. **Expected:** "(0 left)", a red **Full** badge, and both names listed under **Registered members**.
+6. As `member`, reload the event. **Expected:** **Full** badge, no names of other members.
+7. As `admin`, click **Edit** and set **Max players** to `1`. **Expected:** "2 members are already registered, so max players can't be lower than that."
+8. Clean up: **Delete** the test event. The confirmation page says its 2 registrations will be removed.

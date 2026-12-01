@@ -147,12 +147,6 @@ function null_if_blank(string $value): ?string
     return $value === '' ? null : $value;
 }
 
-// True if a database error is a duplicate value in a UNIQUE column (MySQL error 1062).
-function is_duplicate_key(PDOException $e): bool
-{
-    return ($e->errorInfo[1] ?? null) === 1062;
-}
-
 // Creates the login account and its member profile together. Returns the new member_id.
 function create_member(array $data): int
 {

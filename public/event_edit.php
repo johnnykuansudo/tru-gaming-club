@@ -14,7 +14,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $errors = validate_event($data, $event);
 
     if (!$errors) {
-        update_event($event, $data);
+        $errors = update_event($event, $data);
+    }
+    if (!$errors) {
         flash("Saved changes to {$data['event_name']}.");
         header("Location: event_view.php?id={$event['event_id']}");
         exit;
