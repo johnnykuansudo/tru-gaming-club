@@ -230,14 +230,3 @@ function delete_member(array $member): void
     $stmt = db()->prepare('DELETE FROM users WHERE user_id = ?');
     $stmt->execute([$member['user_id']]);
 }
-
-// Bootstrap helpers for showing validation errors next to form fields.
-function invalid_class(array $errors, string $field): string
-{
-    return isset($errors[$field]) ? ' is-invalid' : '';
-}
-
-function field_error(array $errors, string $field): string
-{
-    return isset($errors[$field]) ? '<div class="invalid-feedback">' . e($errors[$field]) . '</div>' : '';
-}

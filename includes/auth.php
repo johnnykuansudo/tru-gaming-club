@@ -20,6 +20,17 @@ function e(?string $value): string
     return htmlspecialchars($value ?? '', ENT_QUOTES, 'UTF-8');
 }
 
+// Bootstrap helpers for showing validation errors next to form fields.
+function invalid_class(array $errors, string $field): string
+{
+    return isset($errors[$field]) ? ' is-invalid' : '';
+}
+
+function field_error(array $errors, string $field): string
+{
+    return isset($errors[$field]) ? '<div class="invalid-feedback">' . e($errors[$field]) . '</div>' : '';
+}
+
 // The logged-in user (user_id, username, role), or null if nobody is logged in.
 function current_user(): ?array
 {

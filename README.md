@@ -4,7 +4,8 @@ COMP 3540 final project. Built with plain PHP (PDO), MySQL, Bootstrap 5, HTML, a
 
 **Week 1:** database schema, demo accounts, login/logout, and server-side role checks.
 **Week 2:** Admin-only Member CRUD.
-Event CRUD and event registration come in later weeks.
+**Event CRUD:** everyone logged in can browse events; only Admins can add, edit, or delete them.
+Event registration and AJAX search come next.
 
 ## Project layout
 
@@ -20,13 +21,20 @@ public/           Web root: the only folder the browser can reach
   member_create.php   Admin: add a member (login account + profile)
   member_edit.php     Admin: edit a member
   member_delete.php   Admin: confirm and delete a member
+  events.php          Any logged-in user: list of events
+  event_view.php      Any logged-in user: one event's details
+  event_create.php    Admin: add an event
+  event_edit.php      Admin: edit an event
+  event_delete.php    Admin: confirm and delete an event
 includes/         Shared PHP code, not reachable from the browser
   db.php          PDO connection, reads settings from .env
-  auth.php        Sessions, require_login(), require_role(), CSRF and flash-message helpers
+  auth.php        Sessions, require_login(), require_role(), CSRF, flash-message, and form-error helpers
   header.php      Shared page header and navbar
   footer.php      Shared page footer
   members.php     Member queries, validation, create/update/delete
   member_form.php Shared form for adding and editing members
+  events.php      Event queries, validation, create/update/delete
+  event_form.php  Shared form for adding and editing events
 database/
   schema.sql      Creates the users, members, events, and registrations tables
   seed.php        Creates the demo Admin and Member accounts
@@ -298,6 +306,42 @@ always at least one Admin and you can't lock yourself out.
 
 After changing code, sync it to the XAMPP copy (see **Syncing changes to the deployed copy**).
 
+## Event management
+
+Everyone who is logged in sees **Events** in the navbar (and **Browse events** on the dashboard):
+<http://localhost/tru-gaming-club/events.php>.
+
+| Page | Who | What it does |
+|------|-----|--------------|
+| `events.php` | Admin, Member | Lists events by date with players registered / max. Past events get a "Past" badge |
+| `event_view.php?id=N` | Admin, Member | Shows one event. Admins also see who is registered |
+| `event_create.php` | Admin | Adds an event |
+| `event_edit.php?id=N` | Admin | Edits an event |
+| `event_delete.php?id=N` | Admin | Shows a confirmation page (GET), deletes on the button press (POST with CSRF token) |
+
+The browse pages call `require_login()`. The create, edit, and delete pages call `require_role('admin')`
+before anything else, so a Member gets **403** for both the page and any form they submit to it.
+Members don't see the Add / Edit / Delete buttons either, but hiding them is only for convenience:
+the PHP check is what actually protects the pages.
+
+**Validation (on the server, in `validate_event()`):**
+
+- Event name, game title, location: required, 100 characters or fewer.
+- Date and time: a real date and time from the date picker (`YYYY-MM-DDTHH:MM`). New events must be in the future.
+  When editing a past event you can still fix other fields, as long as you leave the date alone.
+- Max players: a whole number from 1 to 1000. `0`, `-3`, `1.5`, `abc`, and `1e3` are rejected.
+  It also can't be set lower than the number of members already registered.
+
+**Deleting an event, and what the foreign key does.**
+
+```
+events ──(registrations.event_id, ON DELETE CASCADE)──▶ registrations
+```
+
+Deleting an event deletes its registrations too, so no registration is left pointing at a missing event.
+Nothing else references `events`, so **members and their login accounts are not affected**.
+The confirmation page lists how many registrations will be removed and which members are signed up.
+
 ## Manual browser tests
 
 Start with the server running and the demo accounts seeded.
@@ -359,3 +403,19 @@ Use <http://localhost/tru-gaming-club/>.
 8. Open your own row (Alex Admin) → **Edit**. **Expected:** the Role box is greyed out. **Delete** says you can't delete your own account.
 9. Log in as `member` and open <http://localhost/tru-gaming-club/members.php> and
    <http://localhost/tru-gaming-club/member_create.php>. **Expected:** "You do not have permission to view this page." (403), and no Members link in the navbar.
+
+### Test 7: Event management
+
+Use <http://localhost/tru-gaming-club/>.
+
+1. Log in as `admin`. Click **Events**, then **Add event**, and press **Create event** with everything empty.
+   **Expected:** a red message under each field.
+2. Fill in every field with **Max players** set to `0`. **Expected:** only Max players is flagged, and your other entries are kept.
+   Try a date in the past. **Expected:** "Event date must be in the future."
+3. Enter a future date and `16` players, then create it. **Expected:** the event page with "Created event …" and "0 registered of 16 spots".
+4. Click **Edit**, check that the date picker shows the saved date and time, change the game and location, and save. **Expected:** "Saved changes to …".
+5. Log out and log in as `member`. Open **Events**. **Expected:** the event is listed and **View** works, but there's no Add, Edit, or Delete button.
+6. As `member`, open <http://localhost/tru-gaming-club/event_create.php>, then `event_edit.php?id=N` and `event_delete.php?id=N`
+   using the event's number from the address bar. **Expected:** "You do not have permission to view this page." (403) each time.
+7. Log back in as `admin`, open the event, and click **Delete**. **Expected:** the page says no registrations will be removed and members are not deleted.
+   Click **Cancel**: the event is still there. Click **Delete** → **Delete event**. **Expected:** back on the list with "Deleted event …".

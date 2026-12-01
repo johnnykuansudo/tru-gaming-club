@@ -20,6 +20,7 @@ $flash = take_flash();
         <a class="navbar-brand" href="dashboard.php">TRU Gaming Club</a>
         <?php if ($user !== null): ?>
             <div class="d-flex align-items-center gap-3">
+                <a class="link-light" href="events.php">Events</a>
                 <?php if ($user['role'] === 'admin'): ?>
                     <a class="link-light" href="members.php">Members</a>
                     <a class="link-light" href="admin.php">Admin</a>

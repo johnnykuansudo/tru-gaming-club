@@ -17,6 +17,7 @@ require __DIR__ . '/../includes/header.php';
 ?>
 <h1 class="h3 mb-3">Welcome, <?= e($user['username']) ?></h1>
 <p>You are logged in as <strong><?= e($user['role']) ?></strong>.</p>
+<p><a href="events.php" class="btn btn-primary">Browse events</a></p>
 
 <?php if ($profile): ?>
     <div class="card shadow-sm" style="max-width: 32rem;">
