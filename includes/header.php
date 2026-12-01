@@ -19,7 +19,7 @@ $flash = take_flash();
     <div class="container">
         <a class="navbar-brand" href="dashboard.php">TRU Gaming Club</a>
         <?php if ($user !== null): ?>
-            <div class="d-flex align-items-center gap-3">
+            <div class="d-flex flex-wrap align-items-center gap-3">
                 <a class="link-light" href="events.php">Events</a>
                 <?php if ($user['role'] === 'admin'): ?>
                     <a class="link-light" href="members.php">Members</a>
@@ -31,7 +31,7 @@ $flash = take_flash();
                 </span>
                 <form method="post" action="logout.php" class="m-0">
                     <?= csrf_field() ?>
-                    <button type="submit" class="btn btn-outline-light btn-sm">Log out</button>
+                    <button type="submit" class="btn btn-outline-light btn-sm text-nowrap">Log out</button>
                 </form>
             </div>
         <?php endif; ?>

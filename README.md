@@ -7,7 +7,7 @@ COMP 3540 final project. Built with plain PHP (PDO), MySQL, Bootstrap 5, HTML, a
 **Event CRUD:** everyone logged in can browse events; only Admins can add, edit, or delete them.
 **Week 3:** Admins and Members can register themselves for upcoming events.
 **AJAX search:** live event search by name or game title on the Events page.
-Dashboard polish comes next.
+**Week 4:** role-based dashboards (live club counts for Admins, upcoming events and own registrations for Members).
 
 ## Project layout
 
@@ -15,7 +15,7 @@ Dashboard polish comes next.
 public/           Web root: the only folder the browser can reach
   index.php       Sends you to the dashboard or the login page
   login.php       Login form and login handling
-  dashboard.php   Protected landing page (any logged-in user)
+  dashboard.php   Role-based dashboard: Admin counts, or Member upcoming events + own registrations
   admin.php       Admin-only page (role check on the server)
   logout.php      Ends the session (POST only)
   members.php         Admin: list of members
@@ -39,6 +39,7 @@ includes/         Shared PHP code, not reachable from the browser
   members.php     Member queries, validation, create/update/delete
   member_form.php Shared form for adding and editing members
   events.php      Event queries, validation, create/update/delete
+  dashboard.php   Dashboard queries: Admin counts, upcoming events, my upcoming registrations
   event_form.php  Shared form for adding and editing events
   registrations.php  Registration logic: find the user's member_id, lock the event, check, insert
 database/
@@ -333,7 +334,7 @@ After changing code, sync it to the XAMPP copy (see **Syncing changes to the dep
 
 ## Event management
 
-Everyone who is logged in sees **Events** in the navbar (and **Browse events** on the dashboard):
+Everyone who is logged in sees **Events** in the navbar (Members also get an upcoming-events list on the dashboard):
 <http://localhost/tru-gaming-club/events.php>.
 
 | Page | Who | What it does |
@@ -416,6 +417,39 @@ How it works:
 The search text is kept in the address bar (`events.php?q=rocket`), so reloading keeps the search.
 Without JavaScript the same box still works as a normal form that reloads the page with `?q=`.
 Edit/Delete buttons in the results are only shown to Admins; the edit and delete pages still check the role themselves.
+
+## Dashboard (Week 4)
+
+After logging in you land on `dashboard.php`. Both roles keep the **My member profile** card
+(on the right on wide screens, below everything on a phone). The rest depends on the role,
+which the page reads from the server-side session (`require_login()`), not from the browser.
+
+**Admin: "Club at a glance"**
+
+| Tile | Counts | Link |
+|------|--------|------|
+| Members | every member profile | `members.php` (Manage members) |
+| Upcoming events | events whose date hasn't passed | `events.php` (Manage events) |
+| Registrations for upcoming events | registrations for those events (past events not counted) | `events.php` |
+
+The whole tile is clickable. Below the tiles are **Add member**, **Add event**, and **Admin area** buttons.
+The counts are live `COUNT(*)` queries, so they change as soon as data changes.
+
+**Member: two lists**
+
+- **My upcoming registrations:** only the logged-in member's own registrations for events that haven't happened yet, soonest first.
+  Empty: "You haven't registered for any upcoming events yet." with a link to Events.
+- **Upcoming events:** the next 5 events, each showing **Registered**, **Full**, or how many spots are left,
+  plus a **See all events** link. Empty: "No upcoming events yet."
+- Every item links to the event's detail page (`event_view.php?id=N`), where the member can register.
+- Other members' names, gamertags, or usernames never appear: the lists only use the logged-in member's
+  `member_id` (looked up from the session) and per-event registration **counts**.
+- An account without a member profile sees a note instead of the registrations list.
+
+The queries are in `includes/dashboard.php`. "Upcoming" means `event_date` is later than *now* according to PHP
+(time zone `America/Vancouver`, set in `auth.php`). That time is passed into the SQL as a parameter rather than
+using MySQL's `NOW()`, so the dashboard always agrees with the "Past" labels on the event pages, whatever time zone
+the MySQL server runs in.
 
 ## Manual browser tests
 
@@ -519,3 +553,34 @@ Use <http://localhost/tru-gaming-club/> with at least two events, e.g. one for R
 4. Search for a game title, reload the page (F5). **Expected:** the same search and results are still there.
 5. Log in as `admin` and repeat step 1. **Expected:** the results also have **Edit** and **Delete** buttons.
 6. With the Events page open, log out in a second tab, then type in the first tab. **Expected:** a red "Your session has ended" message with a **Log in** link.
+
+### Test 10: Dashboards
+
+Use <http://localhost/tru-gaming-club/>.
+
+1. Log in as `admin`. **Expected:** three tiles (Members, Upcoming events, Registrations for upcoming events) with numbers,
+   **Add member** / **Add event** / **Admin area** buttons, and your profile card. Click the **Members** tile: it opens the member list.
+2. Add an event with a future date (Events → Add event), go back to the dashboard. **Expected:** **Upcoming events** went up by 1.
+3. Log in as `member`. **Expected:** "My upcoming registrations" and "Upcoming events" lists, no tiles, no Members/Admin links.
+   With no registrations yet: "You haven't registered for any upcoming events yet."
+4. Click the event in **Upcoming events**, press **Register**, then go back to the dashboard (navbar brand).
+   **Expected:** the event now appears under **My upcoming registrations**, and in the upcoming list it has a green **Registered** badge.
+5. Make the browser window narrow (or use DevTools' device toolbar, e.g. iPhone 12). **Expected:** everything is in one column,
+   the profile card moves below the lists, the navbar wraps neatly, and there is no sideways scrolling.
+
+## Demo sequence (about 5 minutes)
+
+A suggested order for presenting the project at <http://localhost/tru-gaming-club/>:
+
+1. **Login and roles.** Log in as `member`, show the Member dashboard and that the navbar has only **Events**.
+   Type `/tru-gaming-club/admin.php` in the address bar: **403**. Log out.
+2. **Admin dashboard.** Log in as `admin`: point out the three live counts and the profile card.
+3. **Member CRUD.** Click the **Members** tile → **Add member**. Submit an empty form to show server-side validation,
+   then create `demo_student`. Show its detail page and **Edit**.
+4. **Event CRUD.** Back on the dashboard, click **Add event**, create an event with a future date and **Max players** `2`.
+   The **Upcoming events** count on the dashboard goes up.
+5. **Search.** On **Events**, type part of the game title and show the table filtering live without a reload.
+6. **Registration.** Log out, log in as `member`, open the event from **Upcoming events**, and **Register**.
+   Show "(1 left)" and the event under **My upcoming registrations** on the dashboard.
+7. **Back to Admin.** Log in as `admin`: **Registrations for upcoming events** went up, and the event page lists who registered.
+8. **Clean up.** Delete the demo event (the confirmation explains its registration is removed too) and `demo_student`.
