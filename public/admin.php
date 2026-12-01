@@ -18,6 +18,7 @@ require __DIR__ . '/../includes/header.php';
 ?>
 <h1 class="h3 mb-3">Admin area</h1>
 <p>Only users with the <strong>admin</strong> role can see this page.</p>
+<p><a href="members.php" class="btn btn-primary">Manage members</a></p>
 
 <table class="table table-striped bg-white shadow-sm">
     <thead>

@@ -4,6 +4,9 @@
 
 require_once __DIR__ . '/db.php';
 
+// TRU is in Kamloops, BC. Used for "today" in dates such as join_date.
+date_default_timezone_set('America/Vancouver');
+
 // The session cookie can't be read by JavaScript and isn't sent on cross-site POSTs.
 session_set_cookie_params([
     'httponly' => true,
@@ -27,6 +30,27 @@ function current_user(): ?array
 function require_login(): array
 {
     $user = current_user();
+
+    // Re-read the account on every request, so a deleted account or a
+    // changed role takes effect right away instead of at the next login.
+    if ($user !== null) {
+        $stmt = db()->prepare('SELECT user_id, username, role FROM users WHERE user_id = ?');
+        $stmt->execute([$user['user_id']]);
+        $row = $stmt->fetch();
+
+        if ($row) {
+            $user = [
+                'user_id'  => (int) $row['user_id'],
+                'username' => $row['username'],
+                'role'     => $row['role'],
+            ];
+            $_SESSION['user'] = $user;
+        } else {
+            unset($_SESSION['user']);
+            $user = null;
+        }
+    }
+
     if ($user === null) {
         header('Location: login.php');
         exit;
@@ -48,6 +72,19 @@ function require_role(string $role): array
         exit;
     }
     return $user;
+}
+
+// A one-time success message shown at the top of the next page (see header.php).
+function flash(string $message): void
+{
+    $_SESSION['flash'] = $message;
+}
+
+function take_flash(): ?string
+{
+    $message = $_SESSION['flash'] ?? null;
+    unset($_SESSION['flash']);
+    return $message;
 }
 
 // A random token stored in the session and placed in every form,

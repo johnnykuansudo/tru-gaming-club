@@ -1,6 +1,7 @@
 <?php
 // Shared page header. Set $pageTitle before including this file.
 $user = current_user();
+$flash = take_flash();
 ?>
 <!doctype html>
 <html lang="en">
@@ -20,6 +21,7 @@ $user = current_user();
         <?php if ($user !== null): ?>
             <div class="d-flex align-items-center gap-3">
                 <?php if ($user['role'] === 'admin'): ?>
+                    <a class="link-light" href="members.php">Members</a>
                     <a class="link-light" href="admin.php">Admin</a>
                 <?php endif; ?>
                 <span class="text-light">
@@ -35,3 +37,6 @@ $user = current_user();
     </div>
 </nav>
 <main class="container">
+<?php if ($flash !== null): ?>
+    <div class="alert alert-success"><?= e($flash) ?></div>
+<?php endif; ?>

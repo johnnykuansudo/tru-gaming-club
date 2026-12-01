@@ -2,8 +2,9 @@
 
 COMP 3540 final project. Built with plain PHP (PDO), MySQL, Bootstrap 5, HTML, and vanilla JavaScript.
 
-**Week 1 (this version):** database schema, demo accounts, login/logout, and server-side role checks.
-Member CRUD, event CRUD, and event registration come in later weeks.
+**Week 1:** database schema, demo accounts, login/logout, and server-side role checks.
+**Week 2:** Admin-only Member CRUD.
+Event CRUD and event registration come in later weeks.
 
 ## Project layout
 
@@ -14,11 +15,18 @@ public/           Web root: the only folder the browser can reach
   dashboard.php   Protected landing page (any logged-in user)
   admin.php       Admin-only page (role check on the server)
   logout.php      Ends the session (POST only)
+  members.php         Admin: list of members
+  member_view.php     Admin: one member's details
+  member_create.php   Admin: add a member (login account + profile)
+  member_edit.php     Admin: edit a member
+  member_delete.php   Admin: confirm and delete a member
 includes/         Shared PHP code, not reachable from the browser
   db.php          PDO connection, reads settings from .env
-  auth.php        Sessions, require_login(), require_role(), CSRF helpers
+  auth.php        Sessions, require_login(), require_role(), CSRF and flash-message helpers
   header.php      Shared page header and navbar
   footer.php      Shared page footer
+  members.php     Member queries, validation, create/update/delete
+  member_form.php Shared form for adding and editing members
 database/
   schema.sql      Creates the users, members, events, and registrations tables
   seed.php        Creates the demo Admin and Member accounts
@@ -234,6 +242,61 @@ The browser tests below still need to be done by hand.
   - Logged in with the wrong role: HTTP 403 "You do not have permission to view this page."
 - Wrong credentials show one generic message, "Invalid username or password.", so nobody can tell which usernames exist.
 - Login and logout forms include a CSRF token. Logout only accepts POST.
+- `require_login()` re-reads the account from the database on every request. If an Admin deletes an
+  account or changes its role, that takes effect on the user's next click, not at their next login.
+
+## Member management (Week 2, Admin only)
+
+Admins open **Members** in the navbar (or **Manage members** on the Admin page):
+<http://localhost/tru-gaming-club/members.php>.
+
+| Page | What it does |
+|------|--------------|
+| `members.php` | Lists every member with View / Edit / Delete buttons |
+| `member_view.php?id=N` | Shows one member's profile, login username, role, and number of event registrations |
+| `member_create.php` | Creates the login account **and** the linked member profile |
+| `member_edit.php?id=N` | Edits both. Leave the password blank to keep the current one |
+| `member_delete.php?id=N` | Shows a confirmation page (GET), deletes on the button press (POST) |
+
+Every one of these pages starts with `require_role('admin')`, so a Member or logged-out visitor
+can't view them or submit to them, even by typing the URL or sending a form directly.
+Every form also carries a CSRF token.
+
+**Creating a member.** The `users` row and the `members` row are inserted in one transaction
+(`create_member()` in `includes/members.php`). If the profile insert fails, the account insert is rolled
+back, so you never get half a member. The password is stored with `password_hash()`.
+
+**Validation (on the server).** The browser's own form checks are turned off (`novalidate`),
+so every rule below is enforced by PHP in `validate_member()`:
+
+- Username: 3–50 letters, numbers, `.`, `-`, or `_`, and not already taken.
+- Role: `admin` or `member`.
+- Password: 8–72 characters (bcrypt ignores anything past 72 bytes), typed twice. Required when creating, optional when editing.
+- Real name, gamertag, email, program: required. Email must be a valid address.
+- Favorite game, gaming platform: optional (stored as `NULL` when blank).
+- All text fields are limited to their column length. Join date must be a real date and not in the future.
+
+On an error, the form is shown again with the problems highlighted and your entries kept, except the password.
+
+**Deleting a member, and what the foreign keys do.**
+
+```
+users ──(members.user_id, ON DELETE CASCADE)──▶ members ──(registrations.member_id, ON DELETE CASCADE)──▶ registrations
+```
+
+Deleting only the `members` row would leave a login account with no profile that could still sign in.
+So `delete_member()` deletes the **login account** (`users` row), and the database then deletes:
+
+1. the linked member profile, because of `members.user_id → users` ON DELETE CASCADE, and
+2. that profile's event registrations, because of `registrations.member_id → members` ON DELETE CASCADE.
+
+The events themselves are not touched. The confirmation page lists the username and how many registrations
+will be removed. If the deleted person is logged in at that moment, they are logged out on their next click.
+
+**Safety rules.** An Admin can't delete their own account and can't change their own role, so there is
+always at least one Admin and you can't lock yourself out.
+
+After changing code, sync it to the XAMPP copy (see **Syncing changes to the deployed copy**).
 
 ## Manual browser tests
 
@@ -277,3 +340,22 @@ The URLs below use the built-in PHP server. With XAMPP, replace `http://localhos
 
 1. While logged out, open <http://localhost:8000/admin.php>.
 2. **Expected:** you are redirected to the login page.
+
+### Test 6: Member management (Week 2)
+
+Use <http://localhost/tru-gaming-club/>.
+
+1. Log in as `admin`. Click **Members**. **Expected:** Alex Admin and Morgan Member are listed.
+2. Click **Add member** and press **Create member** with every field empty.
+   **Expected:** "Please fix the highlighted fields." and a red message under each required field.
+3. Fill in username `test_student`, password `TestPass123` (twice), real name, gamertag, email `bad-email`, program.
+   Submit. **Expected:** only the email is flagged, and your other entries are still filled in.
+4. Fix the email and submit. **Expected:** the new member's detail page with "Created member …".
+5. Click **Edit**, change the gamertag, leave the password blank, and save. **Expected:** "Saved changes to …" and the new gamertag.
+6. Click **Delete**. **Expected:** the confirmation page names the login account `test_student` and says 0 registrations.
+   Click **Cancel**: nothing is deleted. Click **Delete** again, then **Delete member and login account**.
+   **Expected:** back on the list with "Deleted …", and `test_student` is gone.
+7. Log out and try logging in as `test_student`. **Expected:** "Invalid username or password."
+8. Open your own row (Alex Admin) → **Edit**. **Expected:** the Role box is greyed out. **Delete** says you can't delete your own account.
+9. Log in as `member` and open <http://localhost/tru-gaming-club/members.php> and
+   <http://localhost/tru-gaming-club/member_create.php>. **Expected:** "You do not have permission to view this page." (403), and no Members link in the navbar.
