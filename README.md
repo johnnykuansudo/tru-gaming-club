@@ -2,6 +2,9 @@
 
 COMP 3540 final project. Built with plain PHP (PDO), MySQL, Bootstrap 5, HTML, and vanilla JavaScript.
 
+**Project documentation with screenshots, the requirements checklist, and the demo script:**
+[docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md)
+
 **Week 1:** database schema, demo accounts, login/logout, and server-side role checks.
 **Week 2:** Admin-only Member CRUD.
 **Event CRUD:** everyone logged in can browse events; only Admins can add, edit, or delete them.
